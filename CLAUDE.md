@@ -1,6 +1,6 @@
 # CLAUDE.md — 로또 노트 (rew623-lotto-analyzer)
 
-정적 PWA(GitHub Pages, main 루트). 데이터는 GitHub Actions 가 토요일 추첨 뒤 10분마다·일요일 아침 `data/` 로 갱신(출처: 공개 미러 smok95/lotto, 동행복권 공식은 해외 IP 차단). 같은 사용자의 낙찰 앱(rew623/bid-predictor)과 같은 방식.
+정적 PWA(GitHub Pages, main 루트). 데이터는 GitHub Actions 가 토요일 추첨 뒤 10분마다·일요일 아침 `data/` 로 갱신(출처: 공개 미러 smok95/lotto, 미러에 없는 새 회차는 동행복권 공식 `/lt645/selectPstLt645Info.do`. 추첨 10시간 뒤에도 없으면 Actions 가 실패로 알림). 같은 사용자의 낙찰 앱(rew623/bid-predictor)과 같은 방식.
 
 ## 규칙
 - 매 회 독립 추첨: 어떤 분석법도 확률을 못 바꾼다. 새 분석법을 넣으면 `scripts/update.py` 역검증(METHODS)에도 넣고 무작위와 95% 구간으로 비교해 그대로 보인다. 효과가 없으면 없다고 쓴다.

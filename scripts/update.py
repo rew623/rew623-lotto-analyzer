@@ -1,13 +1,13 @@
 """로또 6/45 당첨번호 받기 + 분석 → data/draws.json, data/analysis.json
-출처: 1) 동행복권 공식 API(국내에서만 열릴 때가 많음) 2) smok95/lotto 공개 JSON(GitHub). 둘 다 실패하면 기존 파일 유지.
+출처: 1) smok95/lotto 공개 JSON(GitHub) 2) 거기 없는 새 회차는 동행복권 공식 API. 둘 다 실패하면 기존 파일 유지.
 분석: 시중 분석법(빈도·핫콜드·미출현·홀짝·고저·합계·연속·AC·끝수·소수·이월·동반 출현) + 표본외 역검증(각 방법으로 매 회차 직전까지만 보고 골랐다면 몇 개 맞았나)."""
-import collections, datetime as dt, itertools, json, math, random, sys, urllib.request
+import collections, datetime as dt, itertools, json, math, random, sys, time, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
 MIRROR = "https://raw.githubusercontent.com/smok95/lotto/main/results/all.json"
-OFFICIAL = "https://www.dhlottery.co.kr/common.do?method=getLottoNumber&drwNo={}"
+OFFICIAL = "https://www.dhlottery.co.kr/lt645/selectPstLt645Info.do?srchLtEpsd={}"   # 옛 common.do 는 2025 개편으로 없어짐
 ALL = range(1, 46)
 PRIMES = {2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43}
 
@@ -36,15 +36,24 @@ def load_draws():
     # 공식 API로 다음 회차들 보충(열리면)
     nxt = max(by) + 1 if by else 1
     for _ in range(5):
-        try:
-            d = get(OFFICIAL.format(nxt), 15)
-        except Exception as e:
-            print("공식 API 안 열림:", type(e).__name__)
+        d = None
+        for wait in (0, 3, 10):   # 가끔 연결이 끊겨 세 번까지
+            time.sleep(wait)
+            try:
+                d = get(OFFICIAL.format(nxt), 15)
+                break
+            except Exception as e:
+                print("공식 API 안 열림:", type(e).__name__, e)
+        if d is None:
             break
-        if d.get("returnValue") != "success":
+        d = next((x for x in (d.get("data") or {}).get("list") or [] if x.get("ltEpsd") == nxt), None)
+        if not d or not d.get("tm1WnNo") or not d.get("rnk1SumWnAmt"):   # 아직 추첨 전이거나 당첨금 집계 전
             break
-        by[nxt] = {"no": nxt, "date": d["drwNoDate"], "n": sorted(d[f"drwtNo{i}"] for i in range(1, 7)), "b": d["bnusNo"],
-                   "w1": d.get("firstPrzwnerCo"), "p1": d.get("firstWinamnt"), "sales": d.get("totSellamnt")}
+        ymd = d["ltRflYmd"]
+        by[nxt] = {"no": nxt, "date": f"{ymd[:4]}-{ymd[4:6]}-{ymd[6:]}", "n": sorted(d[f"tm{i}WnNo"] for i in range(1, 7)), "b": d["bnsWnNo"],
+                   "w1": d["rnk1WnNope"], "p1": d["rnk1WnAmt"], "p2": d["rnk2WnAmt"], "p3": d["rnk3WnAmt"], "sales": d["wholEpsdSumNtslAmt"],
+                   "wc": [d.get("winType1") or 0, d.get("winType3") or 0, d.get("winType2") or 0]}   # 자동·반자동·수동
+        print(f"공식 API {nxt}회")
         nxt += 1
     draws = [by[k] for k in sorted(by)]
     for d in draws:   # 형식 점검
@@ -416,6 +425,11 @@ def main():
     old = json.load(open(DATA / "draws.json", encoding="utf-8")) if (DATA / "draws.json").exists() else []
     if old and len(old) == len(draws) and "--force" not in sys.argv:
         print("새 회차 없음")
+        # 추첨(토 20:35 KST) 뒤 10시간이 지나도 새 회차가 없으면 실패로 끝내 알림이 가게(2026-12-26 출처가 멈췄는데 '성공'으로 지나감)
+        kst = dt.timezone(dt.timedelta(hours=9))
+        due = dt.datetime.fromisoformat(draws[-1]["date"]).replace(hour=20, minute=35, tzinfo=kst) + dt.timedelta(days=7)
+        if dt.datetime.now(kst) > due + dt.timedelta(hours=10):
+            sys.exit(f"{draws[-1]['no'] + 1}회 결과를 어느 출처에서도 못 받음 — 출처 확인 필요")
         return
     json.dump(draws, open(DATA / "draws.json", "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
     A = analyze(draws)
